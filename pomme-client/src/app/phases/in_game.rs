@@ -6079,6 +6079,32 @@ fn moving_block_renders(
             mesh(state, cell, offset);
         }
     }
+    // Vanilla `TntRenderer`: the TNT block model, its corner half a block
+    // back on x/z from the entity's feet. The fuse flash and swell aren't
+    // drawn.
+    if let Some(tnt) = blocks.first_state_of("tnt") {
+        for (_, e) in game.non_living_store.entities() {
+            if e.kind != EntityKind::Tnt {
+                continue;
+            }
+            let feet = *e.lerped_position(partial_tick);
+            if feet.distance_squared(camera_pos) >= VIEW_DISTANCE * VIEW_DISTANCE {
+                continue;
+            }
+            let corner_pos = feet - glam::DVec3::new(0.5, 0.0, 0.5);
+            let corner = corner_pos.floor();
+            let cell = feet.floor().as_ivec3();
+            renders.push(crate::renderer::chunk::moving_blocks::MovingBlockRender {
+                origin: corner.as_ivec3().to_array(),
+                mesh: game.mesh_dispatcher.mesh_moving_block(
+                    &game.chunk_store,
+                    tnt,
+                    cell.to_array(),
+                    (corner_pos - corner).as_vec3().to_array(),
+                ),
+            });
+        }
+    }
     renders
 }
 

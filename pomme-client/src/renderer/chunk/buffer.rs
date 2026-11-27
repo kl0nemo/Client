@@ -15,7 +15,9 @@ use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
 
 /// An arena of vanilla's 128 MiB vertex heap (`UberGpuBuffer`) at the
 /// vanilla format's 16-byte vertex.
-const ARENA_SIZE: ArenaSize = ArenaSize::new(8 << 20);
+/// Mobile: a quarter (44 MB rather than 176 MB) — a phone-sized view distance
+/// fills a fraction of the desktop arena, and more arenas are added on demand.
+const ARENA_SIZE: ArenaSize = ArenaSize::new(if cfg!(mobile) { 2 << 20 } else { 8 << 20 });
 const INDEX_SIZE: u64 = size_of::<u32>() as u64;
 /// Discrete GPUs batch a frame's uploads through the staging buffer in one
 /// transfer, so it holds several columns to keep sub-flushes rare. Sized for
@@ -1421,6 +1423,9 @@ pub struct ChunkBufferStore {
     /// still to receive them.
     column_visibility: Vec<u32>,
     visibility_pending: u32,
+    /// The camera cull's inputs this frame, for [`Self::draw_visible`]: with
+    /// neither an indirect count nor multi-draw, the CPU picks the draws.
+    camera_frustum: Option<FrustumData>,
     /// Per frame slot, the metas and the column masks the culls read.
     meta_buffers: Vec<rhi::backend::Buffer>,
     visibility_buffers: Vec<rhi::backend::Buffer>,
@@ -1551,6 +1556,7 @@ impl ChunkBufferStore {
             chunk_visibility: Arc::default(),
             column_visibility: Vec::new(),
             visibility_pending: 0,
+            camera_frustum: None,
             bare_uploads: HashMap::new(),
             meta_buffers,
             visibility_buffers,
@@ -2821,6 +2827,7 @@ impl ChunkBufferStore {
             (draws, indices)
         });
         let data = self.frustum_data(frustum, anchor, eye, true);
+        self.camera_frustum = Some(data);
         self.camera.cull(
             encoder,
             &self.compute_pipeline,
@@ -2937,11 +2944,62 @@ impl ChunkBufferStore {
                 );
             } else if self.indirect_draw.multi_draw {
                 pass.draw_indexed_indirect(indirect, offset, max_draws, stride);
+            } else if let (View::Camera, Some(frustum)) = (view, &self.camera_frustum) {
+                // One indirect draw per slot is thousands of mostly empty
+                // draws a frame on drivers without multi-draw (Mali); the CPU
+                // runs `cull.comp`'s test and draws only what it keeps, in
+                // the list's front-to-back order.
+                self.draw_visible(pass, frustum, segment, layer);
             } else {
                 for i in 0..max_draws {
                     pass.draw_indexed_indirect(indirect, offset + u64::from(i * stride), 1, stride);
                 }
             }
+        }
+    }
+
+    /// `cull.comp` on the CPU for one arena's segment: the same empty,
+    /// occlusion and frustum tests, then a direct draw per kept section and
+    /// layer, its meta slot as the instance.
+    fn draw_visible(
+        &self,
+        pass: &rhi::backend::RenderPassEncoder,
+        f: &FrustumData,
+        segment: &Segment,
+        layer: Layer,
+    ) {
+        'sections: for (i, m) in segment.metas.iter().enumerate() {
+            let (count, first) = match layer {
+                Layer::Solid => (m.solid_index_count, m.first_index),
+                Layer::Cutout => (
+                    m.index_count.saturating_sub(m.solid_index_count),
+                    m.first_index + m.solid_index_count,
+                ),
+                Layer::Water => (m.water_index_count, m.first_index + m.index_count),
+            };
+            if count == 0 {
+                continue;
+            }
+            if f.use_visibility != 0 {
+                let bit = 1u32.checked_shl(m.section).unwrap_or(0);
+                let visible = self
+                    .column_visibility
+                    .get(m.column as usize)
+                    .is_none_or(|mask| mask & bit != 0);
+                if !visible {
+                    continue;
+                }
+            }
+            let rel = |k: usize| (m.origin[k] - f.cam_block[k]) as f32 - f.frac[k];
+            let mn = [0, 1, 2].map(|k| rel(k) + m.aabb_min[k]);
+            let mx = [0, 1, 2].map(|k| rel(k) + m.aabb_max[k]);
+            for p in &f.planes {
+                let pick = |k: usize| if p[k] >= 0.0 { mx[k] } else { mn[k] };
+                if p[0] * pick(0) + p[1] * pick(1) + p[2] * pick(2) + p[3] < 0.0 {
+                    continue 'sections;
+                }
+            }
+            pass.draw_indexed(count, 1, first, m.vertex_offset, segment.base + i as u32);
         }
     }
 

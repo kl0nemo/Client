@@ -385,16 +385,58 @@ pub(crate) fn handle_raw_for_test(
 /// block count and optional player knockback: that prefix is read here and
 /// the rest of the frame consumed.
 fn handle_raw_explode(r: &mut Reader, event_tx: &Sender<NetworkEvent>) -> DecodeResult<()> {
-    // TODO: vanilla `handleExplosion` also plays the explosion sound and
-    // spawns its particles from the center and the payload tail.
-    let _center = r.vec3()?;
-    let _radius = r.f32()?;
+    let center = r.vec3()?;
+    let radius = r.f32()?;
     let _block_count = r.i32()?;
 
     if r.bool()? {
         let delta = r.vec3()?;
         send_ordered(event_tx, NetworkEvent::PlayerKnockback { delta });
     }
+
+    // Vanilla `handleExplosion`: the packet's explosion particle at the
+    // center (xa = 1.0, the emitter's scale), then the explosion sound. The
+    // particle is read from the payload when it decodes, else picked as
+    // vanilla's `ServerExplosion` would by radius. The block-particle tail is
+    // not drawn.
+    let particle_at = r.pos();
+    let from_packet = pomme_protocol::item::ItemCodec::native()
+        .skip(r, &pomme_protocol::item::PARTICLE)
+        .ok()
+        .and_then(|()| Reader::new(r.since(particle_at)).varint().ok())
+        .and_then(crate::particle::ServerParticleKind::from_id)
+        .filter(|kind| kind.is_explosion());
+    let kind = from_packet.unwrap_or(if radius >= 2.0 {
+        crate::particle::ServerParticleKind::ExplosionEmitter
+    } else {
+        crate::particle::ServerParticleKind::Explosion
+    });
+    send_ordered(
+        event_tx,
+        NetworkEvent::LevelParticles {
+            kind,
+            override_limiter: true,
+            pos: center,
+            x_dist: 1.0,
+            y_dist: 0.0,
+            z_dist: 0.0,
+            max_speed: 1.0,
+            count: 0,
+        },
+    );
+    let jitter = fastrand::f32() - fastrand::f32();
+    send_ordered(
+        event_tx,
+        NetworkEvent::PlaySound {
+            sound: crate::audio::SoundRef::from_id("minecraft:entity.generic.explode"),
+            // `SoundSource.BLOCKS`.
+            category: 4,
+            pos: crate::entity::components::Position::new(center.x, center.y, center.z),
+            volume: 4.0,
+            pitch: (1.0 + jitter * 0.2) * 0.7,
+            seed: fastrand::u64(..),
+        },
+    );
     Ok(())
 }
 

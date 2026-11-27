@@ -675,6 +675,7 @@ pub(crate) fn atlas_texture_names(
         .texture_names()
         .chain(generated_item_textures.iter().copied())
         .chain(crate::particle::END_ROD_SPRITES)
+        .chain(crate::particle::EXPLOSION_SPRITES)
         .collect();
     (texture_names, generated_item_textures)
 }

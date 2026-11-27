@@ -94,7 +94,12 @@ pub fn is_non_living(kind: EntityKind) -> bool {
         || is_item_frame(kind)
         || matches!(
             kind,
-            EntityKind::FireworkRocket | EntityKind::ExperienceOrb | EntityKind::Painting
+            EntityKind::FireworkRocket
+                | EntityKind::ExperienceOrb
+                | EntityKind::Painting
+                // Primed TNT: tracked for its position only; drawn as a
+                // moving block (`moving_block_renders`).
+                | EntityKind::Tnt
         )
 }
 

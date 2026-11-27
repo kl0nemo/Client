@@ -40,6 +40,12 @@ enum Kind {
     /// full-bright, 8-frame animation, fades after half-life, translucent
     /// layer.
     EndRod,
+    /// `HugeExplosionParticle`: still, full-bright, 16-frame animation over a
+    /// 6-9 tick life, opaque layer.
+    Explosion,
+    /// `HugeExplosionSeedParticle` (`explosion_emitter`): invisible, spawns
+    /// six explosions around itself each tick for 8 ticks.
+    ExplosionEmitter,
 }
 
 impl Kind {
@@ -144,6 +150,56 @@ impl Particle {
         p
     }
 
+    /// Vanilla `HugeExplosionParticle`: `scale` is the spawn call's xa (the
+    /// emitter's age fraction), shrinking later puffs.
+    fn explosion(pos: DVec3, scale: f64, frames: &[AtlasRegion; 16]) -> Self {
+        let shade = fastrand::f32() * 0.6 + 0.4;
+        let mut p = Self {
+            kind: Kind::Explosion,
+            pos,
+            prev_pos: pos,
+            vel: DVec3::ZERO,
+            age: 0,
+            lifetime: 6 + fastrand::i32(0..4),
+            on_ground: false,
+            stopped_by_collision: false,
+            gravity: 0.0,
+            friction: 1.0,
+            size: 2.0 * (1.0 - scale as f32 * 0.5),
+            u0: 0.0,
+            u1: 0.0,
+            v0: 0.0,
+            v1: 0.0,
+            color: [shade; 3],
+            alpha: 1.0,
+        };
+        p.set_sprite(&frames[0]);
+        p
+    }
+
+    /// Vanilla `HugeExplosionSeedParticle`.
+    fn explosion_emitter(pos: DVec3) -> Self {
+        Self {
+            kind: Kind::ExplosionEmitter,
+            pos,
+            prev_pos: pos,
+            vel: DVec3::ZERO,
+            age: 0,
+            lifetime: 8,
+            on_ground: false,
+            stopped_by_collision: false,
+            gravity: 0.0,
+            friction: 1.0,
+            size: 0.0,
+            u0: 0.0,
+            u1: 0.0,
+            v0: 0.0,
+            v1: 0.0,
+            color: [1.0; 3],
+            alpha: 0.0,
+        }
+    }
+
     /// Vanilla `getLightCoords`, read each frame at the current position.
     fn light(&self, world: &WorldLight) -> LightLevels {
         match self.kind {
@@ -160,8 +216,8 @@ impl Particle {
                     LightLevels::new(15, 0)
                 }
             }
-            // `SimpleAnimatedParticle`.
-            Kind::EndRod => LightLevels::FULL_BRIGHT,
+            // `SimpleAnimatedParticle`, `HugeExplosionParticle`.
+            Kind::EndRod | Kind::Explosion | Kind::ExplosionEmitter => LightLevels::FULL_BRIGHT,
         }
     }
 
@@ -188,6 +244,7 @@ impl Particle {
         chunks: &ChunkStore,
         block_state_table: BlockStateTable,
         end_rod_frames: &[AtlasRegion; 8],
+        explosion_frames: &[AtlasRegion; 16],
     ) -> bool {
         self.prev_pos = self.pos;
         if self.age >= self.lifetime {
@@ -197,8 +254,9 @@ impl Particle {
         self.vel.y -= 0.04 * self.gravity;
         match self.kind {
             Kind::Terrain => self.move_with_collision(chunks, block_state_table),
-            // EndRodParticle.move() skips collision entirely.
-            Kind::EndRod => self.pos += self.vel,
+            // EndRodParticle.move() skips collision entirely; explosions
+            // don't move.
+            Kind::EndRod | Kind::Explosion | Kind::ExplosionEmitter => self.pos += self.vel,
         }
         self.vel *= self.friction;
         if self.on_ground {
@@ -206,7 +264,12 @@ impl Particle {
             self.vel.z *= 0.7;
         }
         match self.kind {
-            Kind::Terrain => {}
+            Kind::Terrain | Kind::ExplosionEmitter => {}
+            // `setSpriteFromAge`.
+            Kind::Explosion => {
+                let frame = (self.age * 15 / self.lifetime.max(1)).clamp(0, 15) as usize;
+                self.set_sprite(&explosion_frames[frame]);
+            }
             // SimpleAnimatedParticle.tick: advance the sprite frame, then
             // after half-life fade alpha out and lerp toward the fade color.
             Kind::EndRod => {
@@ -270,11 +333,33 @@ pub const END_ROD_SPRITES: [&str; 8] = [
     "particle/glitter_0",
 ];
 
+/// Frames from `assets/minecraft/particles/explosion.json`.
+pub const EXPLOSION_SPRITES: [&str; 16] = [
+    "particle/explosion_0",
+    "particle/explosion_1",
+    "particle/explosion_2",
+    "particle/explosion_3",
+    "particle/explosion_4",
+    "particle/explosion_5",
+    "particle/explosion_6",
+    "particle/explosion_7",
+    "particle/explosion_8",
+    "particle/explosion_9",
+    "particle/explosion_10",
+    "particle/explosion_11",
+    "particle/explosion_12",
+    "particle/explosion_13",
+    "particle/explosion_14",
+    "particle/explosion_15",
+];
+
 /// Server-sent particle types pomme implements. `from_id` returning `None`
 /// drops the packet in the network handler, before the event channel.
 #[derive(Clone, Copy, Debug)]
 pub enum ServerParticleKind {
     EndRod,
+    ExplosionEmitter,
+    Explosion,
 }
 
 impl ServerParticleKind {
@@ -283,14 +368,21 @@ impl ServerParticleKind {
     pub fn from_id(id: u32) -> Option<Self> {
         match id {
             27 => Some(Self::EndRod),
+            29 => Some(Self::ExplosionEmitter),
+            30 => Some(Self::Explosion),
             _ => None,
         }
+    }
+
+    pub fn is_explosion(self) -> bool {
+        matches!(self, Self::Explosion | Self::ExplosionEmitter)
     }
 
     /// Vanilla `ParticleType.getOverrideLimiter`.
     fn override_limiter(self) -> bool {
         match self {
-            Self::EndRod => false,
+            Self::EndRod | Self::Explosion => false,
+            Self::ExplosionEmitter => true,
         }
     }
 }
@@ -303,6 +395,7 @@ pub struct ParticleStore {
     pending: Vec<Particle>,
     uv_map: AtlasUVMap,
     end_rod_frames: [AtlasRegion; 8],
+    explosion_frames: [AtlasRegion; 16],
     grass_colormap: Arc<Colormap>,
     foliage_colormap: Arc<Colormap>,
     dry_foliage_colormap: Arc<Colormap>,
@@ -316,11 +409,13 @@ impl ParticleStore {
         dry_foliage_colormap: Arc<Colormap>,
     ) -> Self {
         let end_rod_frames = END_ROD_SPRITES.map(|k| uv_map.get_region(k));
+        let explosion_frames = EXPLOSION_SPRITES.map(|k| uv_map.get_region(k));
         Self {
             particles: Vec::new(),
             pending: Vec::new(),
             uv_map,
             end_rod_frames,
+            explosion_frames,
             grass_colormap,
             foliage_colormap,
             dry_foliage_colormap,
@@ -622,6 +717,14 @@ impl ParticleStore {
                 let frames = self.end_rod_frames;
                 self.push(Particle::end_rod(pos, vel, &frames));
             }
+            // The spawn call's xa is the puff scale (`ParticleProvider`).
+            ServerParticleKind::Explosion => {
+                let frames = self.explosion_frames;
+                self.push(Particle::explosion(pos, vel.x, &frames));
+            }
+            ServerParticleKind::ExplosionEmitter => {
+                self.push(Particle::explosion_emitter(pos));
+            }
         }
     }
 
@@ -677,8 +780,26 @@ impl ParticleStore {
 
     pub fn tick(&mut self, chunks: &ChunkStore, block_state_table: BlockStateTable) {
         let frames = self.end_rod_frames;
+        let explosion_frames = self.explosion_frames;
+        // `HugeExplosionSeedParticle.tick`: six puffs per live tick, scaled
+        // by the emitter's age.
+        let puffs: Vec<Particle> = self
+            .particles
+            .iter()
+            .filter(|p| matches!(p.kind, Kind::ExplosionEmitter) && p.age < p.lifetime)
+            .flat_map(|p| {
+                let scale = f64::from(p.age) / f64::from(p.lifetime);
+                (0..6).map(move |_| {
+                    let r = || (fastrand::f64() - fastrand::f64()) * 4.0;
+                    Particle::explosion(p.pos + dvec3(r(), r(), r()), scale, &explosion_frames)
+                })
+            })
+            .collect();
+        for puff in puffs {
+            self.push(puff);
+        }
         self.particles
-            .retain_mut(|p| p.tick(chunks, block_state_table, &frames));
+            .retain_mut(|p| p.tick(chunks, block_state_table, &frames, &explosion_frames));
         self.particles.append(&mut self.pending);
     }
 
@@ -692,6 +813,7 @@ impl ParticleStore {
     ) -> Vec<ParticleQuad> {
         self.particles
             .iter()
+            .filter(|p| !matches!(p.kind, Kind::ExplosionEmitter))
             .map(|p| {
                 let pos = (p.prev_pos.lerp(p.pos, partial_tick as f64) - anchor).as_vec3();
                 let channel = |c: f32| (c * 255.0).round() as u8;
