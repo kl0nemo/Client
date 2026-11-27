@@ -54,6 +54,14 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           cargo ndk -t arm64-v8a -o pomme-android/app/src/main/jniLibs build --release -p pomme-android
 
+      # Одиночна гра: Pumpkin (Rust-сервер) усередині APK
+      - name: Bundle Pumpkin server
+        run: |
+          curl -sL -o pumpkin-aarch64-android "https://github.com/Pumpkin-MC/Pumpkin/releases/download/0.2.2%2B26.3-26.60/pumpkin-aarch64-android"
+          echo "77a0fc7f2ec01646b849524509043ba884a246a7687a838c78a7bfb40b171ab1  pumpkin-aarch64-android" | sha256sum -c
+          mv pumpkin-aarch64-android pomme-android/app/src/main/jniLibs/arm64-v8a/libpumpkin.so
+          ls -la pomme-android/app/src/main/jniLibs/arm64-v8a/
+
       - name: Fixed debug keystore
         env:
           KS: ${{ secrets.DEBUG_KEYSTORE_B64 }}
