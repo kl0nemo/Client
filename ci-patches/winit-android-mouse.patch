@@ -1,0 +1,124 @@
+diff -ru winit-0.30.13/src/platform_impl/android/mod.rs winit-mod/src/platform_impl/android/mod.rs
+--- a/src/platform_impl/android/mod.rs	2006-07-24 04:21:28.000000000 +0300
++++ b/src/platform_impl/android/mod.rs	2026-11-27 20:51:43.344406131 +0200
+@@ -6,7 +6,7 @@
+ use std::sync::{mpsc, Arc, Mutex};
+ use std::time::{Duration, Instant};
+ 
+-use android_activity::input::{InputEvent, KeyAction, Keycode, MotionAction};
++use android_activity::input::{Axis, Button, InputEvent, KeyAction, Keycode, MotionAction, Source};
+ use android_activity::{
+     AndroidApp, AndroidAppWaker, ConfigurationRef, InputStatus, MainEvent, Rect,
+ };
+@@ -373,6 +373,111 @@
+     {
+         let mut input_status = InputStatus::Handled;
+         match event {
++            InputEvent::MotionEvent(motion_event)
++                if matches!(motion_event.source(), Source::Mouse | Source::MouseRelative) =>
++            {
++                // Pomme patch: a real mouse (or one under pointer capture) is a
++                // mouse, not a finger.
++                let window_id = window::WindowId(WindowId);
++                let device_id = event::DeviceId(DeviceId(motion_event.device_id()));
++                let relative = motion_event.source() == Source::MouseRelative;
++                let pointer = motion_event.pointer_at_index(0);
++                match motion_event.action() {
++                    MotionAction::ButtonPress | MotionAction::ButtonRelease => {
++                        let button = match motion_event.action_button() {
++                            Button::Primary => Some(event::MouseButton::Left),
++                            Button::Secondary => Some(event::MouseButton::Right),
++                            Button::Tertiary => Some(event::MouseButton::Middle),
++                            Button::Back => Some(event::MouseButton::Back),
++                            Button::Forward => Some(event::MouseButton::Forward),
++                            _ => None,
++                        };
++                        if let Some(button) = button {
++                            let state = if motion_event.action() == MotionAction::ButtonPress {
++                                event::ElementState::Pressed
++                            } else {
++                                event::ElementState::Released
++                            };
++                            if !relative {
++                                let position = PhysicalPosition {
++                                    x: pointer.x() as f64,
++                                    y: pointer.y() as f64,
++                                };
++                                callback(
++                                    event::Event::WindowEvent {
++                                        window_id,
++                                        event: event::WindowEvent::CursorMoved {
++                                            device_id,
++                                            position,
++                                        },
++                                    },
++                                    self.window_target(),
++                                );
++                            }
++                            callback(
++                                event::Event::WindowEvent {
++                                    window_id,
++                                    event: event::WindowEvent::MouseInput {
++                                        device_id,
++                                        state,
++                                        button,
++                                    },
++                                },
++                                self.window_target(),
++                            );
++                        }
++                    },
++                    MotionAction::Scroll => {
++                        let h = pointer.axis_value(Axis::Hscroll);
++                        let v = pointer.axis_value(Axis::Vscroll);
++                        callback(
++                            event::Event::WindowEvent {
++                                window_id,
++                                event: event::WindowEvent::MouseWheel {
++                                    device_id,
++                                    delta: event::MouseScrollDelta::LineDelta(h, v),
++                                    phase: event::TouchPhase::Moved,
++                                },
++                            },
++                            self.window_target(),
++                        );
++                    },
++                    _ if relative => {
++                        let (mut dx, mut dy) = (0.0f64, 0.0f64);
++                        for h in pointer.history() {
++                            dx += h.x() as f64;
++                            dy += h.y() as f64;
++                        }
++                        dx += pointer.x() as f64;
++                        dy += pointer.y() as f64;
++                        if dx != 0.0 || dy != 0.0 {
++                            callback(
++                                event::Event::DeviceEvent {
++                                    device_id,
++                                    event: event::DeviceEvent::MouseMotion { delta: (dx, dy) },
++                                },
++                                self.window_target(),
++                            );
++                        }
++                    },
++                    MotionAction::HoverMove
++                    | MotionAction::HoverEnter
++                    | MotionAction::Move
++                    | MotionAction::Down
++                    | MotionAction::Up => {
++                        let position =
++                            PhysicalPosition { x: pointer.x() as f64, y: pointer.y() as f64 };
++                        callback(
++                            event::Event::WindowEvent {
++                                window_id,
++                                event: event::WindowEvent::CursorMoved { device_id, position },
++                            },
++                            self.window_target(),
++                        );
++                    },
++                    _ => {},
++                }
++            },
+             InputEvent::MotionEvent(motion_event) => {
+                 let window_id = window::WindowId(WindowId);
+                 let device_id = event::DeviceId(DeviceId(motion_event.device_id()));
