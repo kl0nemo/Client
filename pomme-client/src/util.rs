@@ -208,6 +208,38 @@ fn open_url_ios(url: &str) -> Result<(), String> {
 /// Custom Tab: the browser opens over the app, which stays in the foreground,
 /// and Back returns to it. The session extra (a null binder) is all Custom
 /// Tabs needs; androidx.browser's `CustomTabsIntent` only builds this intent.
+/// Pomme patch: asks `PommeActivity` to capture (or free) the mouse, so a
+/// real mouse turns the camera instead of acting as a finger.
+#[cfg(target_os = "android")]
+pub(crate) fn android_pointer_capture(on: bool) {
+    if let Err(e) = android_pointer_capture_jni(on) {
+        tracing::warn!("pointer capture {on}: {e}");
+    }
+}
+
+#[cfg(target_os = "android")]
+fn android_pointer_capture_jni(on: bool) -> jni::errors::Result<()> {
+    use jni::objects::{JObject, JValue};
+    use jni::{jni_sig, jni_str};
+
+    let Some(app) = ANDROID_APP.read().ok().and_then(|app| app.clone()) else {
+        return Ok(());
+    };
+    // SAFETY: as in `open_url_android`.
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| {
+        // SAFETY: as in `open_url_android`.
+        let activity = unsafe { JObject::from_raw(env, app.activity_as_ptr().cast()) };
+        env.call_method(
+            &activity,
+            jni_str!("pommeSetPointerCapture"),
+            jni_sig!("(Z)V"),
+            &[JValue::Bool(on.into())],
+        )?;
+        Ok(())
+    })
+}
+
 #[cfg(target_os = "android")]
 fn open_url_android(url: &str) -> jni::errors::Result<()> {
     use jni::objects::{JObject, JValue};
