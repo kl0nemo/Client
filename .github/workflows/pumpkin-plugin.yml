@@ -1,0 +1,20 @@
+name: Pumpkin plugin
+on:
+  workflow_dispatch:
+
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build welcome.wasm
+        run: |
+          cd pumpkin-plugins/welcome
+          rustup show
+          rustup target add wasm32-wasip2
+          cargo build --release --target wasm32-wasip2
+          ls -la target/wasm32-wasip2/release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pumpkin-plugins
+          path: pumpkin-plugins/welcome/target/wasm32-wasip2/release/welcome.wasm

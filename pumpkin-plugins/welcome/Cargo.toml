@@ -1,0 +1,21 @@
+[package]
+name = "welcome"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Pumpkin plugin: greets players on join (test of WASM plugins on Android)"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Точно та версія API, з якою зібраний Pumpkin 0.2.2+26.3-26.60 у APK.
+pumpkin-plugin-api = { git = "https://github.com/Pumpkin-MC/Pumpkin", rev = "eda69440e6369c5f8a05c3f69fc809c40dab93a6" }
+tracing = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
