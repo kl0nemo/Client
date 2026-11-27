@@ -6,10 +6,12 @@ use crate::renderer::{rhi, shader, util};
 
 /// Set 1: the atlas, its sampler and the sprite-rectangle buffer the fragment
 /// shaders resolve sprite UVs with.
+// The vertex stage reads the sprite rectangles (and the atlas size) once per
+// vertex; the fragment stage samples.
 const ATLAS_LAYOUT: &[rhi::BindGroupLayoutEntry] = &[
-    util::FRAGMENT_TEXTURE[0],
-    util::FRAGMENT_TEXTURE[1],
-    rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::FRAGMENT),
+    rhi::BindGroupLayoutEntry::texture(rhi::ShaderStages::VERTEX_FRAGMENT),
+    rhi::BindGroupLayoutEntry::sampler(rhi::ShaderStages::VERTEX_FRAGMENT),
+    rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX_FRAGMENT),
 ];
 
 pub struct ChunkPipeline {
@@ -37,7 +39,7 @@ impl ChunkPipeline {
         atlas: &TextureAtlas,
         lightmap: &Lightmap,
     ) -> Self {
-        let camera_layout = rhi::backend::create_bind_group_layout(device, util::VERTEX_UNIFORM);
+        let camera_layout = rhi::backend::create_bind_group_layout(device, util::VERTEX_FRAGMENT_UNIFORM);
         let atlas_layout = rhi::backend::create_bind_group_layout(device, ATLAS_LAYOUT);
         let pipeline_layout = rhi::backend::create_pipeline_layout(
             device,

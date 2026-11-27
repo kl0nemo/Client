@@ -2092,7 +2092,12 @@ impl Frames {
     pub fn pace(&self, ctx: &Context, swapchain: &Swapchain, timeout_ns: u64) -> bool {
         let device = &ctx.device;
         if !ctx.present_wait {
-            let previous = (self.index + MAX_FRAMES_IN_FLIGHT - 1) % MAX_FRAMES_IN_FLIGHT;
+            // Without present_wait the only signal is a fence. Waiting on the
+            // frame just submitted serialises CPU and GPU (tiled mobile GPUs
+            // then idle while the CPU records); the one before it still
+            // bounds the queue to a frame of latency but lets them overlap.
+            let back = if cfg!(target_os = "android") { 2 } else { 1 };
+            let previous = (self.index + MAX_FRAMES_IN_FLIGHT - back) % MAX_FRAMES_IN_FLIGHT;
             let _ = device
                 .raw
                 .wait_for_fences(&[self.in_flight[previous]], true, timeout_ns);

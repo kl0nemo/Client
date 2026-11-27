@@ -143,6 +143,14 @@ impl TouchControls {
         self.seen
     }
 
+    /// A mouse or keyboard took over: hide the overlay until the next touch.
+    /// Kept while a finger is still down so its role ends cleanly.
+    pub fn hide(&mut self) {
+        if self.touches.is_empty() {
+            self.seen = false;
+        }
+    }
+
     /// Feeds one touch event. `gameplay` is whether the world has the input
     /// (no screen, chat or pause menu open); a touch keeps the role it
     /// started with until it lifts.

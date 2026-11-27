@@ -872,6 +872,7 @@ impl InputState {
         }
         match state {
             ElementState::Pressed => {
+                self.touch.hide();
                 self.pressed.insert(code);
                 self.just_pressed.insert(code);
                 self.press_bound_actions(InputKey::Keyboard(code));
@@ -1240,6 +1241,7 @@ impl InputState {
     }
 
     pub fn on_mouse_motion(&mut self, delta: (f64, f64)) {
+        self.touch.hide();
         self.mouse_delta.0 += delta.0;
         self.mouse_delta.1 += delta.1;
     }
@@ -1251,6 +1253,7 @@ impl InputState {
     }
 
     pub fn on_mouse_button(&mut self, button: MouseButton, state: ElementState) {
+        self.touch.hide();
         if self.binding_capture && state.is_pressed() {
             let input = InputKey::Mouse(button);
             if input.metadata().is_some() {

@@ -42,7 +42,7 @@ public class PommeActivity extends NativeActivity {
             }
         }
         String exe = getApplicationInfo().nativeLibraryDir + "/libpumpkin.so";
-        ProcessBuilder pb = new ProcessBuilder(exe).directory(dir).redirectErrorStream(true)
+        ProcessBuilder pb = new ProcessBuilder("/system/bin/nice", "-n", "10", exe).directory(dir).redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dir, "server.log")));
         pb.environment().put("HOME", dir.getAbsolutePath());
         server = pb.start();
