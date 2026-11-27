@@ -17,4 +17,10 @@ android {
             abiFilters += "arm64-v8a"
         }
     }
+    // Pomme patch: extract libpumpkin.so so it can be executed.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
