@@ -17,6 +17,18 @@ android {
             abiFilters += "arm64-v8a"
         }
     }
+    // Pomme patch: one fixed debug key, so updates install over each other.
+    System.getenv("POMME_KEYSTORE")?.let { ks ->
+        signingConfigs {
+            getByName("debug") {
+                storeFile = file(ks)
+                storeType = "pkcs12"
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
     // Pomme patch: extract libpumpkin.so so it can be executed.
     packaging {
         jniLibs {
