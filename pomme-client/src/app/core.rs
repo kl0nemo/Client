@@ -1609,6 +1609,8 @@ impl AppCore {
                 .set_cursor_grab(CursorGrabMode::Locked)
                 .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined));
             window.set_cursor_visible(false);
+            #[cfg(target_os = "android")]
+            crate::util::android_pointer_capture(true);
         }
     }
 
@@ -1616,6 +1618,8 @@ impl AppCore {
         if !self.test_window {
             let _ = window.set_cursor_grab(CursorGrabMode::None);
             window.set_cursor_visible(true);
+            #[cfg(target_os = "android")]
+            crate::util::android_pointer_capture(false);
         }
     }
 
