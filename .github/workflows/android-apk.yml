@@ -65,7 +65,9 @@ jobs:
       - name: Fixed debug keystore
         env:
           KS: ${{ secrets.DEBUG_KEYSTORE_B64 }}
-        run: mkdir -p ~/.android && echo "$KS" | base64 -d > ~/.android/debug.keystore
+        run: |
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/pomme-debug.keystore"
+          echo "POMME_KEYSTORE=$RUNNER_TEMP/pomme-debug.keystore" >> "$GITHUB_ENV"
 
       - name: APK
         run: cd pomme-android && ./gradlew assembleDebug
