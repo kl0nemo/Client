@@ -41,6 +41,16 @@ public class PommeActivity extends NativeActivity {
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             }
         }
+        // Одиночна = «чіти увімкнені»: команди (/tp, /gamemode, /time…) для власника.
+        // Pumpkin переписує конфіг повністю, тож правимо і вже наявний файл.
+        try {
+            String text = new String(java.nio.file.Files.readAllBytes(cfg.toPath()), "UTF-8");
+            if (text.contains("default_op_level = 0")) {
+                text = text.replace("default_op_level = 0", "default_op_level = 4");
+                java.nio.file.Files.write(cfg.toPath(), text.getBytes("UTF-8"));
+            }
+        } catch (Exception ignored) {
+        }
         String exe = getApplicationInfo().nativeLibraryDir + "/libpumpkin.so";
         ProcessBuilder pb = new ProcessBuilder("/system/bin/nice", "-n", "10", exe).directory(dir).redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dir, "server.log")));

@@ -108,7 +108,15 @@ pub fn spawn_connection(rt: &tokio::runtime::Runtime, args: ConnectArgs) -> Conn
     // Chunk events carry their section and light bytes (up to ~150 KB each),
     // so the queue stays short; a full queue blocks the network task until the
     // game thread drains it, which it does every frame.
-    let (event_tx, event_rx) = crossbeam_channel::bounded(256);
+    // A phone pauses the main loop while the app is in the background or the
+    // screen is locked; a bounded queue then blocks the reader, which stops
+    // answering keep-alives and the server times the player out. Unbounded
+    // there: the backlog drains on resume.
+    let (event_tx, event_rx) = if cfg!(mobile) {
+        crossbeam_channel::unbounded()
+    } else {
+        crossbeam_channel::bounded(256)
+    };
     let (packet_tx, packet_rx) = mpsc::unbounded_channel::<Outbound>();
     let game_packet_tx = packet_tx.clone();
     let packet_tx = PacketSender::new(packet_tx);
