@@ -46,8 +46,17 @@ impl ModelInputs {
             .into_iter()
             .map(|(id, resource)| (id, resource.content().clone()))
             .collect();
+        // Item definitions from every namespace: a server pack (Polymer)
+        // points `item_model` at `<mod>:<item>`, keyed by `item_definition_key`.
+        let shallow_json = |id: &ResourceId| {
+            id.path().ends_with(".json")
+                && id
+                    .path()
+                    .split_once('/')
+                    .is_some_and(|(_, path)| !path.contains('/'))
+        };
         let items = resources
-            .list_resources("items", &shallow_minecraft_json)?
+            .list_resources("items", &shallow_json)?
             .into_iter()
             .map(|(id, resource)| (id, resource.content().clone()))
             .collect();
@@ -1041,13 +1050,10 @@ pub fn bake_item_models(
 
     for (id, content) in &inputs.items {
         LoadProgress::step(progress);
-        let Some(item_name) = id
-            .path()
-            .strip_prefix("items/")
-            .and_then(|path| path.strip_suffix(".json"))
-        else {
+        let Some(item_key) = item_definition_key(id) else {
             continue;
         };
+        let item_name = item_key.as_str();
         let Some(contents) = read_json(bundle, id, || Some(content)) else {
             continue;
         };
@@ -1776,6 +1782,17 @@ pub fn parse_vec3(value: &serde_json::Value, default: Vec3) -> Vec3 {
         get(1).unwrap_or(default.y),
         get(2).unwrap_or(default.z),
     )
+}
+
+/// The key an `items/<name>.json` definition bakes under: the bare name in
+/// `minecraft`, `namespace:name` elsewhere (what an `item_model` names).
+pub(crate) fn item_definition_key(id: &ResourceId) -> Option<String> {
+    let name = id.path().strip_prefix("items/")?.strip_suffix(".json")?;
+    Some(if id.namespace() == "minecraft" {
+        name.to_owned()
+    } else {
+        format!("{}:{name}", id.namespace())
+    })
 }
 
 pub fn strip_mc_prefix(s: &str) -> &str {

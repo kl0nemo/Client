@@ -273,6 +273,12 @@ impl BlockRenderAssets {
     /// projectile or its `block_state` component selects (vanilla `Charge`
     /// and `ItemBlockState`) if it bakes one, else `name`.
     pub fn stack_model_key(&self, name: &str, stack: &ItemStackData) -> String {
+        // Vanilla draws the definition the stack's `item_model` names; a
+        // server pack (Polymer) relies on it for its modded items.
+        let custom = item_model_component(stack).filter(|key| {
+            self.item_models.contains_key(key) || self.flat_item_texture_keys.contains_key(key)
+        });
+        let name = custom.as_deref().unwrap_or(name);
         let charge = stack
             .component::<ChargedProjectiles>()
             .filter(|c| !c.items.is_empty())
@@ -835,4 +841,28 @@ mod tint_tests {
             assert_eq!(evaluate_item_tint(&source, None, None), 0xFF112233);
         }
     }
+}
+
+/// The stack's own `item_model` (not the item's default) as a model key:
+/// bare in `minecraft`, `namespace:path` elsewhere.
+fn item_model_component(stack: &ItemStackData) -> Option<String> {
+    let bytes = stack
+        .component_patch
+        .get(pomme_registry::builtin::DataComponentKind::ItemModel)?;
+    // `ResourceLocation.STREAM_CODEC`: a VarInt length, then UTF-8.
+    let (mut len, mut shift, mut at) = (0usize, 0u32, 0usize);
+    loop {
+        let byte = *bytes.get(at)?;
+        at += 1;
+        len |= usize::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            break;
+        }
+        shift += 7;
+        if shift > 28 {
+            return None;
+        }
+    }
+    let text = std::str::from_utf8(bytes.get(at..at.checked_add(len)?)?).ok()?;
+    Some(crate::assets::AssetId::parse(text).canonical())
 }
